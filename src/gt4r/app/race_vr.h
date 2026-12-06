@@ -26,14 +26,16 @@ struct RaceEyes {
 // This frame's eyes when the headset shows the race in stereo ([vr] stereo on, the eyes tracked): placed from the race's flat
 // view `flat` (its eye) in `seat`, `car` the car it is about (its attitude), looking back or not; `driver_x` where the car's
 // driver sits across it (metres right of its centre line, its figure's seat: [vr] seat_side = car), none when it has no figure.
+// `shake`: the camera shake's turn ([vr] shake, race/vr_shake.h) between the seat and the head, in the in-car view; none: still.
 // False: the race goes on the virtual screen as on a screen.
-bool race_eyes(App& app, const race::ViewPose& flat, race::VrSeat seat, const race::CarState& car, bool look_back, std::optional<float> driver_x, RaceEyes& out);
+bool race_eyes(App& app, const race::ViewPose& flat, race::VrSeat seat, const race::CarState& car, bool look_back, std::optional<float> driver_x, RaceEyes& out,
+               const gt3r::render::Mat4* shake = nullptr);
 // After the eyes: the frame's canvas again, cleared transparent for the race's display on the panel; the frame goes out in stereo.
 void race_panel(App& app, Ui& ui);
 // The head looks round: the race's stick look is off ([vr] stereo).
 bool head_looks(App& app);
 #else
-inline bool race_eyes(App&, const race::ViewPose&, race::VrSeat, const race::CarState&, bool, std::optional<float>, RaceEyes&) { return false; }
+inline bool race_eyes(App&, const race::ViewPose&, race::VrSeat, const race::CarState&, bool, std::optional<float>, RaceEyes&, const gt3r::render::Mat4* = nullptr) { return false; }
 inline void race_panel(App&, Ui&) {}
 inline bool head_looks(App&) { return false; }
 #endif

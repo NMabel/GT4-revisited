@@ -15,6 +15,7 @@ desktop build configured with `-DGT3R_XR=ON`. Every other build compiles none of
 | Linux + Monado's simulated headset | ✅ the session starts, frames go out, the menus and the app's pages show on the screen (pictures of the canvas: Settings, the opening movie); stereo races in the chase view, the in-car view (the mirror and the display on the panel) and at night (Route 5: the lamps' glows in each eye), the eyes offset from each other; the own car's body round the in-car view sits the player in the car's driver's seat (the NSX-R: on the right) |
 | macOS (a build with `GT3R_XR=ON`) | ✅ compiles; with no OpenXR runtime it opens the normal window (its pictures are the flat build's, byte for byte) |
 | Meta Quest 3 / 3S / Pro / 2 (`-Pquest`) | ⚠️ the APK builds (debug, and release signed with the phone APK's key; the release's `gt4r-quest.apk`, job `package-quest`); not run on a headset. Nothing here is checked on a Quest: the frame rate, the controllers, the pointer, the system's menu over the game |
+| Camera shake (experimental) | ⚠️ the in-car view's shake in a headset ([Camera shake](#camera-shake-experimental)): its math is under test (`test_vr_shake.cpp`), its feel not yet judged on a headset |
 | PC VR (Quest Link, SteamVR) | ⚠️ the release's `gt4r-windows-x64-vr.zip` (job `package`, with `openxr_loader.dll`), not yet built on Windows; the engine's runtime choice and the window's mirror are in, untried here |
 
 ## How it works
@@ -43,7 +44,8 @@ when centred) is placed at the race camera's eye:
 | Roof, bumper | the camera's point with the car's attitude |
 | Chase, far chase | the camera's eye, level, along the camera's lagged heading (looking back included) |
 
-The camera's own nod, shake and sideways look are left out: the head does them. The pad's right stick look is off in a
+The camera's own nod, shake and sideways look are left out: the head does them. The optional camera shake below is the
+headset's own, applied in the in-car view only. The pad's right stick look is off in a
 headset (`vr::head_looks`). Each eye's view is that placement times its tracked pose; its lens the eye's own off-centre
 frustum.
 
@@ -68,6 +70,86 @@ the race display's size and distance, In-car seat (middle, left, right, the car'
 height and reach, the refresh rate, the eyes' resolution, Recenter view (F9). On a PC with more than one kind of VR software,
 Headset software. In a headset the display's rows a headset decides (Screen, VSync, Frame rate, Gamma, 3D resolution, Dynamic
 resolution) show "The headset's".
+
+## The desktop window in a race
+
+While the race is in stereo, the computer's window shows the left eye's picture under the race display. An eye's lens is
+off centre: it sees further to the outside than toward the nose (a Valve Index's left eye: 57 degrees to the left, 46.5 to
+the right), so the middle of its picture is turned toward that eye's side, about 14 degrees on that headset. **Settings >
+Views & replays > VR > Crop** (`[vr] window_crop`, on by default) centres the window on where the head looks instead: it
+shows the widest view about the head's forward direction that the eye's picture holds, at the window's shape, from the
+headset's own lens each frame (a headset with angled screens included). Recordings of the window then look straight
+ahead, as the driver does. The eye is still the left one, so very near things (the dashboard, the wheel) stand a little
+to the side, by half the distance between the eyes; Off shows the eye's whole picture as before.
+The crop is the engine's (`xr::Session::set_mirror_centered`); with an engine without it the row reads "needs a newer
+engine" and the window shows the eye's whole picture.
+
+## Camera shake (experimental)
+
+An optional shake of the in-car view in a headset, for a more vivid, dramatic drive. It is off by default and can be turned
+off at any time. **Caution: a moving view may cause eye strain or nausea. Use it with care, start with Subtle, and turn it
+off if you feel unwell.**
+
+What the player sees: the whole view (both eyes together) turns by a few tenths of a degree, at most 3 degrees an axis:
+
+- **Road sway**: slow wobbles that grow with the square of the speed;
+- **Engine vibration**: a fine buzz that rises with the rpm, surges while the rpm climbs and is strongest at the top;
+- **Bumps, kerbs and landings**: a short, springy kick when a wheel's suspension jumps away from its own average, when the
+  car lands after all four wheels left the ground, and at a gear change. Below about 15 km/h there are no kicks.
+- **Settle on straights**: on a straight at a steady speed the sway and the buzz calm down, and they come back in a bend,
+  under braking, on a hard climb of the rpm or after a kick.
+
+Hits against walls and cars add nothing: the in-car view's own jolt already shows them. The shake is drawn into each eye's
+picture; the pose the headset gets stays the player's real head, so the shake does not fight the headset's own
+correction. It is stepped once per race step (`race/vr_shake.h`, `Race::vr_shake_`) and turns the seated space about the
+head's centre (`vr::race_eyes`). Chase, roof and bumper views, replays and the virtual screen do not shake.
+
+### Settings
+
+Settings > Views & replays, "Camera shake (experimental)" (under Races), and `[vr]` in config.ini. Every value but `shake` is a percent; a change
+in the menu applies at once, also during a race.
+
+| Key | Row | Range (default) | What it does |
+|---|---|---|---|
+| `shake` | Camera shake | `off` / `on` (`off`) | Turns the whole shake on or off. |
+| `shake_head` | Shake strength | 0 .. 200 (60) | Multiplies everything below at once. |
+| `shake_sway` | Road sway | 0 .. 200 (60) | Size of the slow wobble. It grows with the square of the speed, so it is mostly felt fast. |
+| `shake_engine` | Engine vibration | 0 .. 200 (60) | Size of the buzz (9 .. 24 Hz, with the rpm). It is larger with the throttle open, up to 2.5 times while the rpm climbs fast and 1.4 times at the top of the rpm. |
+| `shake_bumps` | Bumps, kerbs and landings | 0 .. 200 (60) | Size of the kicks from a jumping suspension, a landing and a gear change. |
+| `shake_speed` | Shake speed | 30 .. 200 (50) | Pace of the whole shake: the sway, the buzz (at most 28 Hz) and how fast a kick rings out. The sizes stay the same. |
+| `shake_variation` | Variation (randomness) | 0 .. 100 (50) | 0: a drive shakes the same way each time. Higher: the sway becomes a random wander, the sway's size drifts (about 0.3 .. 1.6 times) and the buzz's too, each kick gets its own strength (up to ±50 %) and direction. |
+| `shake_settle` | Settle on straights | 0 .. 100 (65) | How much of the sway and the buzz goes away on a straight at a steady speed. From 65 the buzz is gone there. 0: no settling. |
+| `shake_settle_speed` | Settle speed | 50 .. 200 (100) | How fast it calms (about 1 s at 100) and wakes again (about 0.15 s). |
+| `shake_corner` | Cornering sensitivity | 50 .. 200 (100) | How small a bend (steering, turn rate, side force) is enough to wake the settled shake. |
+
+### Presets
+
+A preset sets the four sizes at once (Shake strength, Road sway, Engine vibration, Bumps, kerbs and landings):
+
+| Preset | Sizes | Feel |
+|---|---|---|
+| Subtle | 60, 60, 60, 60 | a light hint of the road and the engine; the place to start |
+| Road | 100 each | the full shake of a road car |
+| Rally | 130, 120, 100, 180 | a rougher ride with strong kerbs and landings |
+| Earthquake | 200 each | everything at its largest |
+
+- **In the menu:** Shake preset, left or right. Camera shake must be On.
+- **During a race:** the settings page cannot be opened in a race, so **F2** (in a headset) steps through Off, Subtle, Road,
+  Rally, Earthquake and Off again. The choice shows on the race's notice line and is kept in config.ini.
+- **Fine-tuning:** pick the nearest preset, then move any size slider; the preset row then shows Custom. A preset never
+  changes Shake speed, Variation or the settling, so those stay as tuned when switching presets.
+
+### Tuning
+
+- **Too much overall, or any discomfort:** lower Shake strength first, or go back to Subtle. Off is one F2 press away.
+- **Too busy or frantic:** lower Engine vibration or Shake speed; raise Settle on straights.
+- **Kerbs and landings too weak or too strong:** Bumps, kerbs and landings alone; Rally raises it to 180 %.
+- **Quick jolts instead of rolling motion:** raise Shake speed (100 % is the shake's natural pace). Lower it for longer,
+  rolling motion; very slow paces (30 .. 40 %) are the likeliest to cause nausea.
+- **Feels repetitive or mechanical:** raise Variation (100 % wanders freely); 0 % repeats the same motion each drive.
+- **Shake on long straights is tiring:** raise Settle on straights toward 100 %, or lower Cornering sensitivity so only
+  real bends wake it.
+- **Shake fades too late or comes back too slowly:** raise Settle speed.
 
 ## Building
 

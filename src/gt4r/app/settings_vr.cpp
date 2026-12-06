@@ -6,6 +6,7 @@
 #if GT3R_XR
 
 #include "base/config.h"
+#include "gt4r/race/vr_shake.h"
 
 #include <cmath>
 #include <cstdio>
@@ -17,6 +18,8 @@ namespace gt4r {
 namespace {
 
 using gt3r::xr::Settings;
+
+std::string percent(float v) { return std::to_string(int(std::lround(v * 100))) + " %"; }
 
 std::string metres(float v, const char* format = "%.1f m") {
     char b[16];
@@ -100,6 +103,60 @@ void vr_display_rows(App& app, PageRows& rows) {
                 r.label == "Dynamic resolution")
                 r.enabled = false, r.value = "The headset's", r.tag.clear();
     rows.rows.insert(rows.rows.begin(), vr.rows.begin(), vr.rows.end());
+}
+
+// The camera shake's rows ([vr] shake, race/vr_shake.h), in Settings > Views & replays: kept in the config at once; a race
+// reads them each frame. Shown with or without a headset at the start.
+void vr_shake_rows(App& app, PageRows& vr) {
+    using gt4r::race::VrShakeSettings;
+    App* a = &app;
+    const VrShakeSettings s = VrShakeSettings::load(app.config());
+    const auto set = [a, s](auto&& change) {
+        VrShakeSettings n = s;
+        change(n);
+        n.save(a->config());
+        a->save_config();
+    };
+    vr.heading("Camera shake (experimental)");
+    vr.info("Caution", "May cause eye strain or nausea: use with care");
+    vr.choice("Camera shake", {"Off", "On"}, s.on, [set](size_t i) { set([&](VrShakeSettings& n) { n.on = i == 1; }); }).tag = "in-car view; F2 in a race";
+    std::vector<std::string> names;
+    for (const gt4r::race::VrShakePreset& p : gt4r::race::kVrShakePresets) names.push_back(p.name);
+    const int preset = gt4r::race::vr_shake_preset_of(s);
+    if (preset < 0) names.push_back("Custom");
+    vr.choice("Shake preset", names, preset < 0 ? names.size() - 1 : size_t(preset), [set](size_t i) {
+          if (i < gt4r::race::kVrShakePresets.size()) set([&](VrShakeSettings& n) { n = gt4r::race::vr_shake_with_preset(n, i); });
+      }).enabled = s.on;
+    const auto level = [&](const char* label, float now, float lo, float hi, float VrShakeSettings::*field) {
+        vr.slider(label, now, lo, hi, 0.05f, percent, [set, field](float v) { set([&](VrShakeSettings& n) { n.*field = v; }); }).enabled = s.on;
+    };
+    level("Shake strength", s.head, 0, 2, &VrShakeSettings::head);
+    level("Road sway", s.sway, 0, 2, &VrShakeSettings::sway);
+    level("Engine vibration", s.engine, 0, 2, &VrShakeSettings::engine);
+    level("Bumps, kerbs and landings", s.bumps, 0, 2, &VrShakeSettings::bumps);
+    level("Shake speed", s.speed, 0.3f, 2, &VrShakeSettings::speed);
+    level("Variation (randomness)", s.variation, 0, 1, &VrShakeSettings::variation);
+    level("Settle on straights", s.settle, 0, 1, &VrShakeSettings::settle);
+    level("Settle speed", s.settle_speed, 0.5f, 2, &VrShakeSettings::settle_speed);
+    level("Cornering sensitivity", s.corner, 0.5f, 2, &VrShakeSettings::corner);
+}
+
+// The window's view of a race in a headset (the left eye under the race display): an eye's lens is off centre, so the
+// middle of its picture is turned toward that eye's side (about 14 degrees on some headsets). Centred, the window shows the
+// view about where the head looks, from each headset's own lens: straighter recordings of the driver's view.
+void vr_window_rows(App& app, PageRows& rows) {
+    App* a = &app;
+    const bool on = gt3r::to_lower(app.config().get("vr", "window_crop").value_or("on")) != "off";
+    rows.heading("VR");
+    PageRow& crop = rows.choice("Crop", {"Off", "On"}, on ? 1 : 0, [a](size_t i) {
+        a->config().set("vr", "window_crop", i == 1 ? "on" : "off");
+        a->save_config();
+        if (gt3r::xr::Session* x = a->xr()) set_window_crop(*x, i == 1);
+    });
+    crop.tag = "the desktop window";
+    if constexpr (!window_crop_supported<gt3r::xr::Session>()) crop.enabled = false, crop.tag = "needs a newer engine";
+    rows.info("What it does", "Centers the window on where you look, not the eye");
+    rows.info("Why", "Straighter recordings: a lens's middle points to one side");
 }
 
 } // namespace gt4r

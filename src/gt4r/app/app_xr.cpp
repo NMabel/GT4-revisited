@@ -8,6 +8,7 @@
 
 #if GT3R_XR
 
+#include "gt4r/app/settings_vr.h"
 #include "gt4r/app/updates.h"
 
 #include "base/file.h"
@@ -32,6 +33,8 @@ void App::xr_start(gt3r::render::GpuOptions& gpu, int argc, char** argv) {
     if (xr_) {
         gpu_->set_render_scale(1.0f); // (the eyes are sized by [vr] resolution; the canvas is small)
         if (!gt3r::platform::is_mobile()) xr_->mirror_to(window_);
+        // [vr] window_crop: the window's eye view centred where the head looks (settings_vr.cpp, Views & replays > VR).
+        set_window_crop(*xr_, gt3r::to_lower(config_.get("vr", "window_crop").value_or("on")) != "off");
         LOG_INFO("VR: %s", xr_->runtime_name().c_str());
         return;
     }

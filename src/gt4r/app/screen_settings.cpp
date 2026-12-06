@@ -523,6 +523,10 @@ private:
         rows_.heading("Races");
         config_row(app, "Views", "cameras", "race_views", {{"original", "The game's three"}, {"all", "All"}}, "original");
         config_row(app, "In-car camera", "cameras", "in_car_shake", {{"off", "Steady"}, {"on", "Shakes as the game's"}}, "on");
+        config_row(app, "HUD display", "cameras", "hud", {{"on", "On"}, {"off", "Off"}}, "on");
+        rows_.rows.back().tag = "H in a race";
+        vr_shake_rows(app, rows_);
+        vr_window_rows(app, rows_);
         rows_.heading("Replays");
         const std::vector<std::pair<std::string, std::string>> drawn{{"off", "Not drawn"}, {"on", "As the game draws it"}};
         config_row(app, "Heat haze", "video", "heat_haze", drawn, "off");
