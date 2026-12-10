@@ -34,7 +34,15 @@ net::GameVersion read_version(const gt3r::IniDocument& cfg, const char* key) {
 
 bool web_url(const std::string& u) { return u.rfind("https://", 0) == 0 || u.rfind("http://", 0) == 0; }
 
-const net::GameVersion& ours() { return net::this_version(); }
+// The release this build is made on. An experimental build (a suffix such as -vrshake) is that release plus additions, so
+// the release checks compare its number alone: it is not behind the release it was made on.
+net::GameVersion ours() {
+    net::GameVersion v = net::this_version();
+    v.suffix.clear();
+    return v;
+}
+
+bool experimental() { return !net::this_version().suffix.empty(); }
 
 } // namespace
 
@@ -75,7 +83,7 @@ void Updates::start(App& app, const std::string& server) {
     (void)app;
     state_ = State::Checking;
     error_.clear();
-    check_.start(server, ours(), rv::this_platform());
+    check_.start(server, net::this_version(), rv::this_platform());
 }
 
 void Updates::poll(App& app) {
@@ -182,6 +190,15 @@ void Updates::open_dialog() {
 
 void Updates::frame(App& app, bool screen_allows) {
     scripted_run = app.scripted();
+    // An experimental build says so once per build, when no real update is waiting (after the check has answered).
+    if (experimental() && !startup_due_ && !dialog_.open && state_ != State::Checking && prompt() == Prompt::None && !note_shown_ && screen_allows && !modal() &&
+        app.frame() >= 2 && app.config().get("online", "experimental_seen").value_or("") != net::this_version().to_string()) {
+        LOG_INFO("Experimental build notice (frame %d)", app.frame());
+        note_shown_ = true;
+        dialog_.open = true, dialog_.experimental = true, dialog_.focus = 0;
+        dialog_.kind = Prompt::None;
+        return;
+    }
     if (startup_due_ && screen_allows && !modal() && app.frame() >= 2) { // (over a screen that has run: its page drawn behind)
         LOG_INFO("Update dialog: %s (frame %d)", prompt() == Prompt::Required ? "update required" : "update available", app.frame());
         open_dialog();
@@ -189,6 +206,14 @@ void Updates::frame(App& app, bool screen_allows) {
 }
 
 void Updates::close_dialog(App& app, bool later) {
+    if (dialog_.experimental) { // seen: not again for this build
+        app.config().set("online", "experimental_seen", net::this_version().to_string());
+        app.save_config();
+        dialog_.experimental = false;
+        dialog_.open = false;
+        dialog_.wait_release = true;
+        return;
+    }
     if (later) { // not again at startup until a newer release
         dismissed_ = rv::prompt_version(latest_, min_online_);
         app.config().set("online", "update_dismissed", dismissed_.known() ? dismissed_.number() : "");
@@ -199,6 +224,7 @@ void Updates::close_dialog(App& app, bool later) {
 }
 
 void Updates::activate(App& app, int item) {
+    if (dialog_.experimental) return close_dialog(app, false); // (OK: its only button)
     if (started_by_launcher()) return close_dialog(app, true); // (OK: its only button)
     switch (item) {
     case 0: open_download(), close_dialog(app, false); break; // Download update
@@ -217,7 +243,7 @@ void Updates::dialog_update(App& app) {
         return;
     }
     const gt3r::net::UpdateLinks l = links();
-    const bool launcher = started_by_launcher(); // (OK alone)
+    const bool launcher = started_by_launcher() || dialog_.experimental; // (OK alone)
     const bool notes = !launcher && !l.notes.empty() && l.notes != l.download;
     for (const gt3r::PointerInput::Action& a : app.pointer()) {
         int hit = -1;
@@ -239,20 +265,24 @@ void Updates::dialog_update(App& app) {
 void Updates::dialog_render(Ui& ui) {
     for (gt3r::UiRect& r : dialog_.items) r = {};
     if (!dialog_.open) return;
-    const bool req = dialog_.kind == Prompt::Required;
-    const std::string mine = ours().to_string();
-    const std::string title = req ? "Update required to play online" : "Update available";
+    const bool exp = dialog_.experimental;
+    const bool req = !exp && dialog_.kind == Prompt::Required;
+    const std::string mine = net::this_version().to_string();
+    const std::string title = exp ? "Experimental build" : req ? "Update required to play online" : "Update available";
     const net::GameVersion need = min_online_.known() ? min_online_ : latest_;
-    const std::string body = req ? "Online play needs GT4 Revisited " + need.number() + " or newer. You have " + mine + ". Offline play is not affected."
-                                 : "GT4 Revisited " + latest_.number() + " is available. You have " + mine + ".";
+    const std::string body = exp   ? "You are playing GT4 Revisited " + mine + ": the " + ours().number() + " release plus these experimental additions."
+                             : req ? "Online play needs GT4 Revisited " + need.number() + " or newer. You have " + mine + ". Offline play is not affected."
+                                   : "GT4 Revisited " + latest_.number() + " is available. You have " + mine + ".";
     const gt3r::net::UpdateLinks l = links();
-    const bool launcher = started_by_launcher(); // (a launcher installs the releases: OK alone)
+    const bool launcher = started_by_launcher() || exp; // (a launcher installs the releases: OK alone)
     const bool notes = !launcher && !l.notes.empty() && l.notes != l.download;
 
     ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 160}); // modal: the screen behind dims
     const float w = std::floor(std::min(ui.width() - 32, 340.0f));
     const float pad = 14, bh = 24, lh = 16;
-    const std::vector<std::string> lines = Ui::wrap(body, w - 2 * pad);
+    std::vector<std::string> lines = Ui::wrap(body, w - 2 * pad);
+    if (exp)
+        for (const char* item : {"- Camera shake (in a headset or in the window)", "- HUD toggle (H in a race)", "- Window crop (VR)"}) lines.push_back(item);
     const float h = pad + 2 * Ui::kTitleCap + 12 + 11 * float(lines.size()) + 12 + bh + (notes ? 8 + lh : 0) + pad;
     const float x = std::floor((ui.width() - w) / 2), y = std::floor((ui.height() - h) / 2);
     ui.fill_round(x, y, w, h, 6, colors::kPanel);

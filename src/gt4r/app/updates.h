@@ -80,9 +80,9 @@ private:
     net::GameVersion latest_, min_online_, dismissed_, shown_;
     std::string url_, checked_, error_;
     State state_ = State::Idle;
-    bool startup_due_ = false;
+    bool startup_due_ = false, note_shown_ = false; // (note_shown_: the experimental build's notice, once a run)
     struct Dialog {
-        bool open = false, wait_release = false;
+        bool open = false, wait_release = false, experimental = false;
         gt3r::net::UpdatePrompt kind = gt3r::net::UpdatePrompt::None;
         int focus = 0; // 0 Download update, 1 Later, 2 Release notes
         gt3r::UiRect items[3];

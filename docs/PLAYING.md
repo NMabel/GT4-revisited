@@ -95,7 +95,7 @@ Triangle and Square go back). In races, unless you change it:
 Menus on a keyboard: arrows move, Enter (or W) is Cross, Escape and Backspace Triangle, Space Circle, S Square,
 Q and E L1 and R1, Z and C L2 and R2, P Start, Tab Select. On the name entry a keyboard types: each letter presses the
 page's own key (the game's capital and small letters as its keyboard gives them), Backspace deletes, Enter is the page's
-Enter; its keys can also be chosen with the arrows, or tapped on a phone (whose own keyboard stays closed). F11 switches full screen (remembered), F12 saves a screenshot in `screenshots/` in the data folder. The
+Enter; its keys can also be chosen with the arrows, or tapped on a phone (whose own keyboard stays closed). F11 switches full screen (remembered), F12 saves a screenshot in `screenshots/` in the data folder. H during a race hides the race display (speed, laps, times, positions, the map) and shows it again, on the screen and in a VR headset alike; it is remembered as Settings > Views & replays > **HUD display**, and the pause, the pit menu and the results still show. In a VR headset build, F9 recenters the view and F2 during a race steps the experimental camera shake through Off, Subtle, Bumps and shifts and your own User 1 and User 2 ([VR.md](VR.md#camera-shake-experimental)), in a headset or in the window. The
 mouse's arrow goes after two seconds without it.
 
 **The game's own Options** work as the console's, but for the controller pages: the button configurations (every pad's and
@@ -174,6 +174,8 @@ Every change is applied at once and kept in `config.ini`; the 3D renderer is tak
   machine and over the local network is never blocked. When a launcher that installs and updates the game started it
   (`RECOMPLAUNCHER=1`, as RecompLauncher sets), the launcher brings the updates: the check (*Online version check* there)
   only tells you when online races need a newer version, in a window with OK alone, and there is no *Download update*.
+  An experimental build (a version such as `0.2.0-vrshake`) is compared by its release number, so it is not offered the release it
+  was made on; once per build, a window over the home screen says it is experimental and lists what it adds (OK alone).
 - *Mods*: below.
 
 ```
@@ -200,11 +202,26 @@ depth_of_field = high    ; off | standard | high
 [cameras]
 race_views = original    ; original | all
 in_car_shake = on        ; on | off
+hud = on                 ; on | off: the race display drawn (H during a race switches it)
 last_view =              ; the last race's view (written by the game; with race_views = all, the next race starts in it;
                          ; one of your cameras: 1000 + its id)
 preview_course =         ; the camera editor's course, car and paint: the last race's (written by the game)
 preview_car =
 preview_paint =
+[vr]                     ; a VR headset build's (docs/VR.md); the camera shake below is experimental and off by default:
+shake = off              ; on | off: the in-car view shakes in a headset (may cause eye strain or nausea: use with care)
+shake_head = 60          ; percent, 0 .. 200: the whole shake
+shake_sway = 60          ; percent, 0 .. 200: the road sway
+shake_engine = 60        ; percent, 0 .. 200: the engine's vibration
+shake_bumps = 60         ; percent, 0 .. 200: bumps, kerbs and landings
+; shake_custom_head, shake_custom_sway, shake_custom_engine, shake_custom_bumps (User 1) and shake_user2_head, shake_user2_sway,
+; shake_user2_engine, shake_user2_bumps (User 2): your presets' four sizes, written by the game
+shake_speed = 50         ; percent, 30 .. 200: the shake's pace (slower and rolling .. quicker and tighter)
+shake_variation = 50     ; percent, 0 .. 100: how irregular it is (0: the same each time; 100: a random wander)
+shake_settle = 65        ; percent, 0 .. 100: how far it calms on a straight
+shake_settle_speed = 100 ; percent, 50 .. 200
+shake_corner = 100       ; percent, 50 .. 200: how early a bend wakes it
+window_crop = on         ; on | off: the desktop window's view of a VR race centred where the head looks (docs/VR.md)
 [audio]
 device =                 ; an output device's name; empty: the system's
 music_volume = 1.00

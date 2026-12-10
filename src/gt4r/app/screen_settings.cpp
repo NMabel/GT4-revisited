@@ -171,7 +171,7 @@ public:
         if (naming_) ui.text(24, 327, Ui::elide("Type its name, then Enter: " + typed_text_ + "_", 590), colors::kAccent);
         else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? colors::kBad : colors::kGood);
         std::string hint = on_tabs_ ? std::string("{Left/Right}: page") : rows_.hint();
-        hint += (hint.empty() ? "" : "  ") + std::string(on_tabs_ ? "" : "{L1} {R1}: page  ") + (mod_.empty() && !camera_page_ ? "{Triangle}: back" : "{Triangle}: the list");
+        hint += (hint.empty() ? "" : "  ") + std::string(on_tabs_ ? "" : "{L1} {R1}: page  ") + (mod_.empty() && !camera_page_ && !shake_page_ ? "{Triangle}: back" : "{Triangle}: the list");
         ui.footer(hint);
         if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing)) work(ui, job_->stage() == InstallJob::Stage::Reading ? "Reading the archive" : "Installing", job_->progress());
         if (dump_.running()) work(ui, "Saving the textures (" + std::to_string(dump_.saved()) + ")", dump_.progress(), "{Triangle}: stop");
@@ -182,12 +182,16 @@ private:
     void turn_to(App& app, int page, bool keep_tabs = false) {
         if (page == page_) return;
         stop_preview(app);
-        page_ = page, mod_.clear(), message_.clear(), song_list_ = false, camera_page_ = 0;
+        page_ = page, mod_.clear(), message_.clear(), song_list_ = false, camera_page_ = 0, shake_page_ = false;
         rows_.selected = 0, rows_.scroll.first = 0;
         on_tabs_ = keep_tabs;
         look_again_ = page == kMods || page == kDisc;
     }
     void back(App& app) {
+        if (shake_page_) { // the camera shake's page: back to the list, at its row
+            shake_page_ = false, select_shake_ = true;
+            return;
+        }
         if (camera_page_) { // a camera's page: back to the list, at it
             select_camera_ = std::exchange(camera_page_, 0);
             return;
@@ -540,6 +544,9 @@ private:
     }
 
     void views(App& app) {
+#if GT3R_XR
+        if (shake_page_) return vr_shake_rows(app, rows_); // (the camera shake's own page)
+#endif
         const std::vector<gt3r::race::CustomCamera> cams = gt3r::race::load_custom_cameras(app.config());
         if (new_camera_ && gt3r::race::find_custom_camera(cams, new_camera_)) // a new camera saved: its page
             camera_page_ = std::exchange(new_camera_, 0), rows_.selected = 0, rows_.scroll.first = 0;
@@ -548,6 +555,13 @@ private:
         rows_.heading("Races");
         config_row(app, "Views", "cameras", "race_views", {{"original", "The game's three"}, {"all", "All"}}, "original");
         config_row(app, "In-car camera", "cameras", "in_car_shake", {{"off", "Steady"}, {"on", "Shakes as the game's"}}, "on");
+        config_row(app, "HUD display", "cameras", "hud", {{"on", "On"}, {"off", "Off"}}, "on");
+        rows_.rows.back().tag = "H in a race";
+#if GT3R_XR
+        if (select_shake_) rows_.selected = int(rows_.rows.size()), select_shake_ = false;
+        rows_.action("Camera shake", vr_shake_summary(app), "open", [this] { shake_page_ = true, rows_.selected = 0, rows_.scroll.first = 0; }).tag = "Experimental";
+#endif
+        vr_window_rows(app, rows_);
         your_cameras(app, cams);
         rows_.heading("Replays");
         const std::vector<std::pair<std::string, std::string>> drawn{{"off", "Not drawn"}, {"on", "As the game draws it"}};
@@ -1102,6 +1116,7 @@ private:
     std::string install_, message_, mod_;
     // Your cameras: the camera whose page is open (0: the list), one to select in the list, a new one the editor may save.
     int camera_page_ = 0, select_camera_ = 0, new_camera_ = 0;
+    bool shake_page_ = false, select_shake_ = false; // the camera shake's page is open; back from it, its row is selected
     FileWindow camera_file_;
     bool camera_import_ = false;
     std::vector<gt3r::race::CustomCamera> camera_export_;

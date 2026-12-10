@@ -21,7 +21,8 @@ bool head_looks(App& app) {
     return x && x->settings().stereo;
 }
 
-bool race_eyes(App& app, const race::ViewPose& flat, race::VrSeat seat, const race::CarState& car, bool look_back, std::optional<float> driver_x, RaceEyes& out) {
+bool race_eyes(App& app, const race::ViewPose& flat, race::VrSeat seat, const race::CarState& car, bool look_back, std::optional<float> driver_x, RaceEyes& out,
+               const render::Mat4* shake) {
     gt3r::xr::Session* x = app.xr();
     if (!x || !x->settings().stereo || !x->eyes_valid()) return false;
     const gt3r::xr::Settings& st = x->settings();
@@ -31,7 +32,10 @@ bool race_eyes(App& app, const race::ViewPose& flat, race::VrSeat seat, const ra
     place.level_horizon = st.level_horizon;
     place.seat = st.seat(0);
     if (st.seat_side == gt3r::xr::SeatSide::Car && driver_x) place.seat.x = *driver_x;
-    const render::Mat4 base = race::vr_seat_place(flat, seat, car, look_back, place);
+    render::Mat4 base = race::vr_seat_place(flat, seat, car, look_back, place);
+    // The camera shake turns the seated space about the head's centre: both eyes' pictures move together, the headset's own
+    // pose stays the player's head.
+    if (shake && seat == race::VrSeat::InCar) base = base * *shake;
 
     const render::Mat4 head = base * x->head().matrix();
     out.head = flat;

@@ -47,6 +47,7 @@
 #include "app/camera_editor.h"
 #include "gt4r/race/race_flow.h"
 #include "gt4r/race/split_lists.h"
+#include "gt4r/race/vr_shake.h"
 #include "gt4r/race/rail_simulation.h"
 #include "gt4r/race/replay_script.h"
 #include "gt4r/race/replay_view.h"
@@ -1509,6 +1510,8 @@ public:
         if (shown) step_view(world_->cars());
         const size_t f = focus();
         camera_.step(world_->cars()[f], kStep);
+        if (vr_shake_settings_.on && race::DriveCamera::in_car(mount_)) vr_shake_.step(world_->cars()[f], kStep, vr_shake_settings_);
+        else vr_shake_.idle(kStep);
         step_gear(world_->cars()[f]);
         if (shown && diving()) step_dive(world_->cars());
         else if (mount_ == kTvView || opening || shown) step_tv(world_->cars()[f], f);
@@ -2795,6 +2798,7 @@ public:
     }
     // [cameras] race_views: the game's three views, or ours as well; in_car_shake.
     void set_view_options(bool all, bool shake) { all_views_ = all, camera_.set_shake(shake); }
+    void set_vr_shake(const race::VrShakeSettings& s) { vr_shake_settings_ = s; }
     // Looking aside: the controller's left and right views, and a free right stick.
     void set_look(bool left, bool right, float x, float y) { camera_.set_sideways(left, right), camera_.set_stick(x, y); }
 
@@ -2857,7 +2861,9 @@ public:
         fx.replay = replaying_ || watched_ || demonstrating() || menu_scene_;
         world_->set_effects(fx, effect_settings_);
         vr::RaceEyes eyes;
-        if (stereo && stereo_seat() && vr::race_eyes(*app_, pose, *stereo_seat(), cars[std::min(focus(), cars.size() - 1)], look_back || setup_.look_back, driver_x(), eyes)) {
+        const gt3r::render::Mat4 shake = vr_shake_.matrix(vr_shake_settings_);
+        if (stereo && stereo_seat() &&
+            vr::race_eyes(*app_, pose, *stereo_seat(), cars[std::min(focus(), cars.size() - 1)], look_back || setup_.look_back, driver_x(), eyes, vr_shake_settings_.on ? &shake : nullptr)) {
             world_->render_eyes(ui, cars, eyes.head, eyes.reflection_view, eyes.eyes, focus(), pose.body_hidden && !eyes.own_car ? int(focus()) : -1);
             vr::race_panel(*app_, ui); // (the display and the mirror below go on the panel in front)
         } else {
@@ -3722,6 +3728,8 @@ private:
     std::optional<std::array<u8, 0x40>> bspec_start_; // the B-spec driver's record at the run's start
     race::PadRecord player_frame_; // the player's frame of this step (inputs_[0].pad)
     race::DriveCamera camera_;
+    race::VrShake vr_shake_;               // the VR camera shake of the in-car view ([vr] shake, race_vr.h)
+    race::VrShakeSettings vr_shake_settings_;
     race::ReplayScript replay_script_;
     race::ReplayCamera replay_camera_;
     race::ViewPose tv_pose_;
@@ -4313,6 +4321,8 @@ public:
         if (race_) {
             const auto word = [&](const char* key, const char* otherwise) { return gt3r::to_lower(app.config().get("cameras", key).value_or(otherwise)); };
             race_->set_view_options(word("race_views", "original") == "all", word("in_car_shake", "on") != "off");
+            race_->set_vr_shake(race::VrShakeSettings::load(app.config()));
+            hud_shown_ = word("hud", "on") != "off";
         }
         if (race_) race_->set_lap_named(settings_.display.config), race_->age_notice(dt);
         if (race_) race_->set_effect_settings(race::ReplayEffectSettings::load(app.config())), race_->set_replay_style(settings_.replay_mode == "DIVE" ? race::ReplayStyle::Dive : settings_.replay_display ? race::ReplayStyle::Display : race::ReplayStyle::Plain);
@@ -4552,7 +4562,25 @@ public:
             if (race_) editor_->event(e, editor_scene());
             return;
         }
+        // H in a race: the race display hidden or shown again, on the screen and in a headset alike ([cameras] hud). The
+        // pause, the pit menu and the results stay.
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_H && !e.key.repeat && race_) {
+            hud_shown_ = !hud_shown_;
+            app.config().set("cameras", "hud", hud_shown_ ? "on" : "off");
+            app.save_config();
+            return;
+        }
 #if GT3R_XR
+        // F2 in a race: the camera shake's next setting (off, each preset in turn, your own), kept in [vr] and named on the race's
+        // notice line.
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F2 && !e.key.repeat && app.xr() && race_) {
+            const race::VrShakeSettings s = race::vr_shake_next(race::VrShakeSettings::load(app.config()));
+            s.save(app.config());
+            app.save_config();
+            race_->set_vr_shake(s);
+            race_->post_notice("Camera shake: " + race::vr_shake_label(s));
+            return;
+        }
         if (e.type == SDL_EVENT_DID_ENTER_BACKGROUND && app.xr() && playing() && !online_) { // (a headset's system menu came up: app_xr.cpp)
             feedback_.stop(app.input(), 0);
             open_pause(app);
@@ -4668,7 +4696,7 @@ public:
         // virtual 36: its fader +0xBC), its words on their own times. (Nor is it drawn under the Race Monitor.)
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
-        if (setup_.hud && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
+        if (setup_.hud && hud_shown_ && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
                 race_->fill(hud_state_, *hud_);
                 clear_line_under_rows();
@@ -4815,7 +4843,7 @@ public:
             const bool host = gt3r::net::online().is_host();
             if (online_left_) online_ui_.draw_left(ui, *online_, host);
             else if (results_shown()) online_ui_.draw_results_hint(ui, *online_, host);
-            else if (setup_.hud) {
+            else if (setup_.hud && hud_shown_) {
                 std::vector<int> places;
                 for (size_t i = 0; i < race_->world().car_count(); ++i) places.push_back(race_->flow().place(i));
                 online_ui_.draw_race(ui, *online_, race_->labels(), places);
@@ -6981,6 +7009,7 @@ private:
     RowPointer mouse_; // Drive's lists'
     std::unique_ptr<Race> race_;
     OnlineRaceUi online_ui_;
+    bool hud_shown_ = true; // [cameras] hud: the race display drawn (H hides it)
     bool online_left_ = false, pause_leaving_ = false; // an online race left before its end; the pause window asks
     std::unique_ptr<net::NetRace> online_; // an online race between its machines (null: a race of this one)
     std::unique_ptr<RaceHud> hud_;
