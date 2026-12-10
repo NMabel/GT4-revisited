@@ -6,6 +6,9 @@
 #if GT3R_XR
 
 #include "base/config.h"
+#include "gt4r/race/vr_shake.h"
+
+#include <algorithm>
 
 #include <cmath>
 #include <cstdio>
@@ -17,6 +20,8 @@ namespace gt4r {
 namespace {
 
 using gt3r::xr::Settings;
+
+std::string percent(float v) { return std::to_string(int(std::lround(v * 100))) + " %"; }
 
 std::string metres(float v, const char* format = "%.1f m") {
     char b[16];
@@ -100,6 +105,69 @@ void vr_display_rows(App& app, PageRows& rows) {
                 r.label == "Dynamic resolution")
                 r.enabled = false, r.value = "The headset's", r.tag.clear();
     rows.rows.insert(rows.rows.begin(), vr.rows.begin(), vr.rows.end());
+}
+
+// What the shake is set to, for the row that opens its page: "Off", a preset's name or a user slot's.
+std::string vr_shake_summary(App& app) { return gt4r::race::vr_shake_label(gt4r::race::VrShakeSettings::load(app.config())); }
+
+// The camera shake's page ([vr] shake, race/vr_shake.h), opened from Settings > Views & replays: kept in the config at once; a
+// race reads them each frame. In a headset's race and in the window's, in the in-car view.
+void vr_shake_rows(App& app, PageRows& vr) {
+    using gt4r::race::VrShakeSettings;
+    App* a = &app;
+    const VrShakeSettings s = VrShakeSettings::load(app.config());
+    const auto set = [a, s](auto&& change) {
+        VrShakeSettings n = s;
+        change(n);
+        n = gt4r::race::vr_shake_remember(n, &s); // (levels of no preset go to a user slot: the one being edited, else a free one)
+        n.save(a->config());
+        a->save_config();
+    };
+    vr.heading("Camera shake (experimental)");
+    vr.info("Caution", "May cause eye strain or nausea: use with care");
+    vr.choice("Camera shake", {"Off", "On"}, s.on, [set](size_t i) { set([&](VrShakeSettings& n) { n.on = i == 1; }); }).tag = "in-car view; F2 in a race";
+    // The presets, then the user slots that have levels.
+    std::vector<std::string> names;
+    std::vector<size_t> ids;
+    for (size_t i = 0; i < gt4r::race::kVrShakePresets.size(); ++i) names.push_back(gt4r::race::kVrShakePresets[i].name), ids.push_back(i);
+    for (size_t k = 0; k < gt4r::race::kVrShakeUserSlots; ++k)
+        if (s.user[k]) names.push_back("User " + std::to_string(k + 1)), ids.push_back(gt4r::race::kVrShakeUser + k);
+    const int preset = gt4r::race::vr_shake_preset_of(s);
+    const size_t now = size_t(std::find(ids.begin(), ids.end(), size_t(std::max(preset, 0))) - ids.begin());
+    vr.choice("Shake preset", names, std::min(now, names.size() - 1), [set, ids](size_t i) {
+          set([&](VrShakeSettings& n) { n = gt4r::race::vr_shake_with_preset(n, ids[std::min(i, ids.size() - 1)]); });
+      }).enabled = s.on;
+    vr.info("Your presets", "Change a value to keep it as User 1, then User 2");
+    const auto level = [&](const char* label, float now, float lo, float hi, float VrShakeSettings::*field) {
+        vr.slider(label, now, lo, hi, 0.05f, percent, [set, field](float v) { set([&](VrShakeSettings& n) { n.*field = v; }); }).enabled = s.on;
+    };
+    level("Shake strength", s.head, 0, 2, &VrShakeSettings::head);
+    level("Road sway", s.sway, 0, 2, &VrShakeSettings::sway);
+    level("Engine vibration", s.engine, 0, 2, &VrShakeSettings::engine);
+    level("Bumps, kerbs and landings", s.bumps, 0, 2, &VrShakeSettings::bumps);
+    level("Shake speed", s.speed, 0.3f, 2, &VrShakeSettings::speed);
+    level("Variation (randomness)", s.variation, 0, 1, &VrShakeSettings::variation);
+    level("Settle on straights", s.settle, 0, 1, &VrShakeSettings::settle);
+    level("Settle speed", s.settle_speed, 0.5f, 2, &VrShakeSettings::settle_speed);
+    level("Cornering sensitivity", s.corner, 0.5f, 2, &VrShakeSettings::corner);
+}
+
+// The window's view of a race in a headset (the left eye under the race display): an eye's lens is off centre, so the
+// middle of its picture is turned toward that eye's side (about 14 degrees on some headsets). Centred, the window shows the
+// view about where the head looks, from each headset's own lens: straighter recordings of the driver's view.
+void vr_window_rows(App& app, PageRows& rows) {
+    App* a = &app;
+    const bool on = gt3r::to_lower(app.config().get("vr", "window_crop").value_or("on")) != "off";
+    rows.heading("VR");
+    PageRow& crop = rows.choice("Crop", {"Off", "On"}, on ? 1 : 0, [a](size_t i) {
+        a->config().set("vr", "window_crop", i == 1 ? "on" : "off");
+        a->save_config();
+        if (gt3r::xr::Session* x = a->xr()) set_window_crop(*x, i == 1);
+    });
+    crop.tag = "the desktop window";
+    if constexpr (!window_crop_supported<gt3r::xr::Session>()) crop.enabled = false, crop.tag = "needs a newer engine";
+    rows.info("What it does", "Centers the window on where you look, not the eye");
+    rows.info("Why", "Straighter recordings: a lens's middle points to one side");
 }
 
 } // namespace gt4r
